@@ -1,0 +1,67 @@
+# Hevitra API : contexte du projet
+
+## But
+Hevitra est un assistant documentaire de démonstration (projet de portfolio, non commercial).
+Le visiteur choisit un document (exemple ou PDF envoyé), pose une question, et reçoit une réponse
+rédigée avec les passages du document cités comme sources.
+Ce dépôt est le backend. Le frontend est un projet séparé (`hevitra-web`).
+
+## Stack
+- NestJS + TypeScript
+- Base de données : PostgreSQL sur Neon, avec l'extension `pgvector`
+- Embeddings : `multilingual-e5-small` exécuté dans le code avec transformers.js (384 dimensions)
+- Génération des réponses : Groq (API compatible OpenAI), derrière une interface `LlmProvider`
+- Hébergement : Hugging Face Spaces (Docker), port 7860
+
+## Modules (un service par rôle)
+- `health` : `GET /health`
+- `sessions` : création de session, compteur de questions
+- `documents` : envoi du PDF, extraction par page, découpage en morceaux
+- `embeddings` : charge le modèle au démarrage, méthode `embed(text, 'query' | 'passage')`
+- `retrieval` : recherche des morceaux les plus proches (opérateur `<=>` de pgvector)
+- `llm` : interface `LlmProvider` + implémentation Groq (changer de fournisseur = un seul fichier)
+- `questions` : orchestre le trajet complet et renvoie la réponse avec les sources
+
+## Routes
+- `GET /health`
+- `POST /sessions`
+- `GET /documents` (exemples + documents de la session)
+- `POST /documents` (PDF)
+- `POST /questions` (question, réponse, sources)
+
+## Base de données (migrations obligatoires)
+Tables : `sessions`, `documents`, `chunks`, `questions`, `question_sources`.
+- `chunks.embedding` est de type `vector(384)`
+- Les documents d'exemple n'ont pas de `session_id` (partagés)
+- `ON DELETE CASCADE` partout : supprimer les sessions de plus de 24 h nettoie tout
+- Index vectoriel sur `chunks.embedding` (cosinus)
+
+## Trajet d'une question
+1. Vérifier la limite de questions de la session
+2. `embed(question, 'query')`
+3. Chercher les 4 à 5 morceaux les plus proches dans le document choisi
+4. Construire le prompt : consignes, morceaux numérotés, question
+5. Appeler Groq (température 0.2)
+6. Enregistrer question, réponse et sources, puis répondre
+
+## Règles du prompt
+- Répondre uniquement à partir des passages fournis
+- Si la réponse n'y est pas : « Je ne trouve pas cette information dans le document. »
+- Citer les sources avec des numéros [1], [2]
+- Répondre dans la langue de la question
+
+## Limites de sécurité
+- PDF : 10 pages et quelques Mo au maximum
+- Question : 500 caractères au maximum
+- Nombre de questions limité par session
+- Clés (Groq, base de données) uniquement dans les variables d'environnement, jamais dans le code
+- CORS : n'autoriser que le domaine du frontend
+
+## Variables d'environnement
+`DATABASE_URL`, `GROQ_API_KEY`, `ALLOWED_ORIGIN`, `MAX_QUESTIONS_PER_SESSION`
+
+## Règles de code
+- Commentaires courts en français : une seule ligne en `/* texte */`
+- Pas de lignes décoratives dans les commentaires
+- Un service par rôle, pas de logique métier dans les contrôleurs
+- Le modèle d'embedding se charge une seule fois, au démarrage (`OnModuleInit`)
