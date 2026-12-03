@@ -35,6 +35,15 @@ Tables : `sessions`, `documents`, `chunks`, `questions`, `question_sources`.
 - Les documents d'exemple n'ont pas de `session_id` (partagés)
 - `ON DELETE CASCADE` partout : supprimer les sessions de plus de 24 h nettoie tout
 - Index vectoriel sur `chunks.embedding` (cosinus)
+- Dossier `src/databases/` : `data-source.ts` (DataSource TypeORM, lit seulement `DATABASE_URL`), `migrations/`, `seeds/`
+- Migrations TypeORM (`MigrationInterface`, `up` / `down` en SQL brut avec `queryRunner.query`), suivies dans la table `migrations`
+- Première migration : `<timestamp>-init-sql.ts`, toutes les tables
+- Créer : `npm run migrate:create -- src/databases/migrations/<nom>`
+- Appliquer : `npm run migrate:up` ; annuler la dernière : `npm run migrate:down` ; état : `npm run migrate:show`
+- Changer de serveur (Neon, VPS...) : modifier `DATABASE_URL` dans `.env` puis `npm run migrate:up`
+- Index : HNSW `vector_cosine_ops` sur `chunks.embedding`, index sur chaque clé étrangère et sur `sessions.created_at`
+- Contrainte : un document est soit un exemple (`is_example`), soit rattaché à une session
+- Plan gratuit Neon : 1 Go de stockage Postgres par projet
 
 ## Trajet d'une question
 1. Vérifier la limite de questions de la session
