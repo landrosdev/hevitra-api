@@ -12,7 +12,7 @@ if (!process.env.DATABASE_URL) {
 /* .ts depuis src (CLI), .js depuis dist (app compilée) : évite de charger les .d.ts */
 const ext = import.meta.filename.endsWith('.ts') ? 'ts' : 'js';
 
-/* seule source de la connexion : changer de base = changer DATABASE_URL */
+/* source de la connexion */
 export default new DataSource({
   type: 'postgres',
   url: process.env.DATABASE_URL,

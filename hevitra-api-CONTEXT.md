@@ -24,7 +24,8 @@ Ce dépôt est le backend. Le frontend est un projet séparé (`hevitra`).
 
 ## Routes
 - `GET /health`
-- `POST /sessions`
+- `POST /sessions` (renvoie `sessionId`, `remainingQuestions`, `expiresAt` ; plafonné par IP)
+- `GET /sessions/current` (état de la session de l'en-tête `X-Session-Id`)
 - `GET /documents` (exemples + documents de la session)
 - `POST /documents` (PDF)
 - `POST /questions` (question, réponse, sources)
@@ -59,6 +60,14 @@ Tables : `sessions`, `documents`, `chunks`, `questions`, `question_sources`.
 - Citer les sources avec des numéros [1], [2]
 - Répondre dans la langue de la question
 
+## Sessions
+- En-tête : `X-Session-Id` (uuid renvoyé par `POST /sessions`), envoyé par le frontend à chaque requête
+- `SessionGuard` : refuse en 401 si l'en-tête manque, est mal formé, ou si la session n'existe pas ou a plus de 24 h
+- `SessionsService.consumeQuestion` : vérification de la limite et incrément en une seule instruction SQL (429 si limite atteinte)
+- `SessionsService.refundQuestion` : rend la question si l'appel à Groq échoue
+- Nettoyage : les sessions de plus de 24 h sont supprimées à chaque création de session (pas de tâche planifiée : le Space gratuit s'endort après 48 h sans visite)
+- Plafond de créations par IP (`@nestjs/throttler`, en mémoire, une seule instance) ; l'IP vient de `X-Forwarded-For` via `trust proxy`
+
 ## Limites de sécurité
 - PDF : 10 pages et quelques Mo au maximum
 - Question : 500 caractères au maximum
@@ -68,6 +77,9 @@ Tables : `sessions`, `documents`, `chunks`, `questions`, `question_sources`.
 
 ## Variables d'environnement
 `DATABASE_URL`, `GROQ_API_KEY`, `ALLOWED_ORIGIN`, `MAX_QUESTIONS_PER_SESSION`
+- Validées au démarrage avec zod (`src/config/env.schema.ts`) : sans `MAX_QUESTIONS_PER_SESSION`, l'app refuse de démarrer
+- Facultatives : `SESSION_CREATE_LIMIT` (5), `SESSION_CREATE_TTL_MS` (15 min), `TRUST_PROXY_HOPS` (1)
+- Modèle : `.env.example`
 
 ## Règles de code
 - Commentaires courts en français : une seule ligne en `/* texte */`
