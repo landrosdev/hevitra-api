@@ -4,7 +4,7 @@
 Hevitra est un assistant documentaire de démonstration (projet de portfolio, non commercial).
 Le visiteur choisit un document (exemple ou PDF envoyé), pose une question, et reçoit une réponse
 rédigée avec les passages du document cités comme sources.
-Ce dépôt est le backend. Le frontend est un projet séparé (`hevitra-web`).
+Ce dépôt est le backend. Le frontend est un projet séparé (`hevitra`).
 
 ## Stack
 - NestJS + TypeScript

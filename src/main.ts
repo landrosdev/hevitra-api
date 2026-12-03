@@ -9,7 +9,7 @@ async function bootstrap() {
   const app = await NestFactory.create(AppModule);
 
   /* le front Vercel doit pouvoir appeler l'API (|| : une valeur vide retombe sur '*') */
-  app.enableCors({ origin: process.env.WEB_ORIGIN || '*' });
+  app.enableCors({ origin: process.env.ALLOWED_ORIGIN || '*' });
   await app.listen(process.env.PORT || 7860, '0.0.0.0');
 }
 bootstrap();
