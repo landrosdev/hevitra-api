@@ -3,6 +3,8 @@ import { pipeline, type FeatureExtractionPipeline } from '@huggingface/transform
 
 const MODEL_ID = 'Xenova/multilingual-e5-small';
 
+export type EmbeddingKind = 'query' | 'passage';
+
 @Injectable()
 export class EmbeddingsService implements OnModuleInit {
   private readonly logger = new Logger(EmbeddingsService.name);
@@ -18,21 +20,12 @@ export class EmbeddingsService implements OnModuleInit {
     this.logger.log(`Modèle ${MODEL_ID} chargé en ${Date.now() - start} ms`);
   }
 
-  private async embed(text: string): Promise<number[]> {
-    const output = await this.extractor(text, {
+  /* 'query' pour la question de l'utilisateur, 'passage' pour les morceaux de documents (préfixes e5) */
+  async embed(text: string, kind: EmbeddingKind): Promise<number[]> {
+    const output = await this.extractor(`${kind}: ${text}`, {
       pooling: 'mean',
       normalize: true,
     });
     return Array.from(output.data as Float32Array);
-  }
-
-  /* pour la question de l'utilisateur */
-  embedQuery(text: string) {
-    return this.embed(`query: ${text}`);
-  }
-
-  /* pour les morceaux de documents */
-  embedPassage(text: string) {
-    return this.embed(`passage: ${text}`);
   }
 }

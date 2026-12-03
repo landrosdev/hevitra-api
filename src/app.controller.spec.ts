@@ -12,7 +12,7 @@ describe('AppController', () => {
       providers: [
         AppService,
         /* mock : évite de charger le vrai modèle dans les tests unitaires */
-        { provide: EmbeddingsService, useValue: { embedQuery: vi.fn() } },
+        { provide: EmbeddingsService, useValue: { embed: vi.fn() } },
       ],
     }).compile();
 

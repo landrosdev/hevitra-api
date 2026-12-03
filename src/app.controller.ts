@@ -17,7 +17,7 @@ export class AppController {
   /* TEMPORAIRE : route de test des embeddings, à supprimer après vérification */
   @Get('embed-test')
   async embedTest(@Query('q') q = 'bonjour') {
-    const v = await this.embeddings.embedQuery(q);
+    const v = await this.embeddings.embed(q, 'query');
     return { dimensions: v.length, extrait: v.slice(0, 3) };
   }
 }
