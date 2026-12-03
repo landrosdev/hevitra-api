@@ -4,15 +4,12 @@ import { Test } from '@nestjs/testing';
 import request from 'supertest';
 import { DataSource } from 'typeorm';
 import { EmbeddingsService } from '../src/embeddings/embeddings.service.js';
+import { SESSION_CREATE_LIMIT as CREATE_LIMIT } from '../src/sessions/session.types.js';
 import { SessionsService } from '../src/sessions/sessions.service.js';
 
-/* valeurs de test : les variables d'environnement passent avant .env */
+/* valeur de test : les variables d'environnement passent avant .env */
 const MAX = 3;
-const CREATE_LIMIT = 4;
 process.env.MAX_QUESTIONS_PER_SESSION = String(MAX);
-process.env.SESSION_CREATE_LIMIT = String(CREATE_LIMIT);
-process.env.SESSION_CREATE_TTL_MS = '60000';
-process.env.TRUST_PROXY_HOPS = '1';
 
 /* tourne sur la base de DATABASE_URL : chaque session créée ici est supprimée à la fin */
 describe('Sessions (e2e)', () => {

@@ -66,7 +66,7 @@ Tables : `sessions`, `documents`, `chunks`, `questions`, `question_sources`.
 - `SessionsService.consumeQuestion` : vérification de la limite et incrément en une seule instruction SQL (429 si limite atteinte)
 - `SessionsService.refundQuestion` : rend la question si l'appel à Groq échoue
 - Nettoyage : les sessions de plus de 24 h sont supprimées à chaque création de session (pas de tâche planifiée : le Space gratuit s'endort après 48 h sans visite)
-- Plafond de créations par IP (`@nestjs/throttler`, en mémoire, une seule instance) ; l'IP vient de `X-Forwarded-For` via `trust proxy`
+- Plafond de créations par IP : 5 toutes les 15 min (constantes dans `session.types.ts`, `@nestjs/throttler` en mémoire) ; l'IP vient de `X-Forwarded-For` via `trust proxy` = 1 dans `main.ts`
 
 ## Limites de sécurité
 - PDF : 10 pages et quelques Mo au maximum
@@ -78,7 +78,6 @@ Tables : `sessions`, `documents`, `chunks`, `questions`, `question_sources`.
 ## Variables d'environnement
 `DATABASE_URL`, `GROQ_API_KEY`, `ALLOWED_ORIGIN`, `MAX_QUESTIONS_PER_SESSION`
 - Validées au démarrage avec zod (`src/config/env.schema.ts`) : sans `MAX_QUESTIONS_PER_SESSION`, l'app refuse de démarrer
-- Facultatives : `SESSION_CREATE_LIMIT` (5), `SESSION_CREATE_TTL_MS` (15 min), `TRUST_PROXY_HOPS` (1)
 - Modèle : `.env.example`
 
 ## Règles de code

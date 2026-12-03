@@ -4,6 +4,10 @@ export const SESSION_HEADER = 'x-session-id';
 /* durée de vie d'une session, en syntaxe interval de Postgres */
 export const SESSION_TTL_SQL = `interval '24 hours'`;
 
+/* plafond de créations de sessions par IP : 5 toutes les 15 minutes */
+export const SESSION_CREATE_LIMIT = 5;
+export const SESSION_CREATE_WINDOW_MS = 15 * 60_000;
+
 export interface ActiveSession {
   id: string;
   questionCount: number;
