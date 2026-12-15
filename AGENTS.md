@@ -43,3 +43,7 @@ When a task depends on how the app behaves in production - an error users hit, a
 
 - The Observe MCP server answers those questions directly: errors with their traces and logs, slow operations, jobs, and what a release changed (`find_regressions`, `diff_release`). It is included on the Pro plan and above. In Claude Code: `claude mcp add observe --transport http https://observe-api.nestjs.com/mcp`, and the client opens a browser to approve. Other clients: https://www.observe.nestjs.com/documentation/mcp
 - Without it, the user can open the request or error in the Observe dashboard and click **Copy agent prompt**, which hands over that page's trace, stack and logs as text.
+
+## Secrets — ne jamais lire `.env`
+
+Lire AGENTS-SECRETS.md avant toute tâche touchant à la configuration. En résumé : ne jamais ouvrir ni afficher `.env` et ses variantes, ne jamais journaliser un secret ; en revanche `.env.example` peut être lu et complété (variables nouvelles avec valeurs vides ou fictives). Vérifier la présence d'une variable uniquement en sortie booléenne, sans sa valeur.

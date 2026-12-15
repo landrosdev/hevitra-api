@@ -1,31 +1,63 @@
-import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
-import { pipeline, type FeatureExtractionPipeline } from '@huggingface/transformers';
+import { Inject, Injectable, InternalServerErrorException, OnModuleInit, Optional } from '@nestjs/common';
+import { DataSource } from 'typeorm';
+import {
+  DEFAULT_EMBEDDING_DIMS,
+  EMBEDDINGS_PROVIDER,
+  type EmbeddingKind,
+  type EmbeddingsProvider,
+} from './embeddings.types.js';
 
-const MODEL_ID = 'Xenova/multilingual-e5-small';
-
-export type EmbeddingKind = 'query' | 'passage';
+export type { EmbeddingKind };
 
 @Injectable()
 export class EmbeddingsService implements OnModuleInit {
-  private readonly logger = new Logger(EmbeddingsService.name);
-  private extractor: FeatureExtractionPipeline;
+  private expectedDims = DEFAULT_EMBEDDING_DIMS;
 
-  async onModuleInit() {
-    /* le modèle est chargé une seule fois au démarrage (téléchargé au premier lancement) */
-    const start = Date.now();
-    /* q8 : version quantifiée (118 Mo au lieu de 470 Mo en fp32), qualité quasi identique */
-    this.extractor = (await pipeline('feature-extraction', MODEL_ID, {
-      dtype: 'q8',
-    })) as FeatureExtractionPipeline;
-    this.logger.log(`Modèle ${MODEL_ID} chargé en ${Date.now() - start} ms`);
+  constructor(
+    @Inject(EMBEDDINGS_PROVIDER) private readonly provider: EmbeddingsProvider,
+    @Optional() private readonly dataSource?: DataSource,
+  ) {}
+
+  async onModuleInit(): Promise<void> {
+    if ('init' in this.provider && typeof this.provider.init === 'function') {
+      await (this.provider as { init: () => Promise<void> }).init();
+    }
+    if (this.dataSource) {
+      const dims = await this.readDatabaseVectorDimension(this.dataSource);
+      if (dims) this.expectedDims = dims;
+    }
   }
 
-  /* 'query' pour la question de l'utilisateur, 'passage' pour les morceaux de documents (préfixes e5) */
   async embed(text: string, kind: EmbeddingKind): Promise<number[]> {
-    const output = await this.extractor(`${kind}: ${text}`, {
-      pooling: 'mean',
-      normalize: true,
-    });
-    return Array.from(output.data as Float32Array);
+    const vector = await this.provider.embed(text, kind);
+    this.assertDimension(vector);
+    return vector;
+  }
+
+  async embedMany(texts: string[], kind: EmbeddingKind): Promise<number[][]> {
+    const vectors = await this.provider.embedMany(texts, kind);
+    for (const vector of vectors) {
+      this.assertDimension(vector);
+    }
+    return vectors;
+  }
+
+  private assertDimension(vector: number[]): void {
+    if (vector.length !== this.expectedDims) {
+      throw new InternalServerErrorException(
+        `Dimension d'embedding incompatible : reçu ${vector.length}, la base attend ${this.expectedDims}`,
+      );
+    }
+  }
+
+  private async readDatabaseVectorDimension(dataSource: DataSource): Promise<number | null> {
+    const rows = await dataSource.query<{ type: string }[]>(
+      `SELECT format_type(a.atttypid, a.atttypmod) AS type
+       FROM pg_attribute a
+       JOIN pg_class c ON c.oid = a.attrelid
+       WHERE c.relname = 'chunks' AND a.attname = 'embedding' AND NOT a.attisdropped`,
+    );
+    const match = rows[0]?.type?.match(/^vector\((\d+)\)$/);
+    return match ? Number(match[1]) : null;
   }
 }

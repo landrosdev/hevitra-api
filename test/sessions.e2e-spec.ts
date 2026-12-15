@@ -4,6 +4,7 @@ import { Test } from '@nestjs/testing';
 import request from 'supertest';
 import { DataSource } from 'typeorm';
 import { EmbeddingsService } from '../src/embeddings/embeddings.service.js';
+import { IpRateLimitService } from '../src/rate-limit/ip-rate-limit.service.js';
 import { SESSION_CREATE_LIMIT as CREATE_LIMIT } from '../src/sessions/session.types.js';
 import { SessionsService } from '../src/sessions/sessions.service.js';
 
@@ -11,12 +12,17 @@ import { SessionsService } from '../src/sessions/sessions.service.js';
 const MAX = 3;
 process.env.MAX_QUESTIONS_PER_SESSION = String(MAX);
 
-/* tourne sur la base de DATABASE_URL : chaque session créée ici est supprimée à la fin */
+/* tourne sur la base de test (.env.test) : chaque session créée ici est supprimée à la fin, ainsi que les lignes de rate-limit des IP utilisées */
 describe('Sessions (e2e)', () => {
   let app: INestApplication;
   let sessions: SessionsService;
+  let rateLimit: IpRateLimitService;
   let db: DataSource;
   const created: string[] = [];
+  const usedIps: string[] = [];
+  /* IP aléatoire par run : le rate-limit est en base et persiste 15 minutes entre deux lancements */
+  const randomIp = () =>
+    `198.51.${1 + Math.floor(Math.random() * 250)}.${1 + Math.floor(Math.random() * 250)}`;
 
   const newSession = async () => {
     const view = await sessions.create();
@@ -36,18 +42,29 @@ describe('Sessions (e2e)', () => {
     (app as NestExpressApplication).set('trust proxy', 1);
     await app.init();
     sessions = app.get(SessionsService);
+    rateLimit = app.get(IpRateLimitService);
     db = app.get(DataSource);
   });
 
   afterAll(async () => {
-    if (created.length) await db.query('DELETE FROM sessions WHERE id = ANY($1)', [created]);
+    if (created.length)
+      await db.query('DELETE FROM sessions WHERE id = ANY($1)', [created]);
+    if (usedIps.length) {
+      const utcDay = new Date().toISOString().slice(0, 10);
+      const hashes = usedIps.map((ip) => rateLimit.hashIp(ip, utcDay));
+      await db.query('DELETE FROM ip_rate_limits WHERE ip_hash = ANY($1)', [
+        hashes,
+      ]);
+    }
     await app.close();
   });
 
   it('POST /sessions crée une session avec toutes ses questions', async () => {
+    const ip = randomIp();
+    usedIps.push(ip);
     const res = await request(app.getHttpServer())
       .post('/sessions')
-      .set('X-Forwarded-For', '203.0.113.1')
+      .set('X-Forwarded-For', ip)
       .expect(201);
     created.push(res.body.sessionId);
 
@@ -55,7 +72,7 @@ describe('Sessions (e2e)', () => {
     expect(res.body.remainingQuestions).toBe(MAX);
   });
 
-  it('accepte les questions jusqu\'à la limite puis refuse la suivante proprement', async () => {
+  it("accepte les questions jusqu'à la limite puis refuse la suivante proprement", async () => {
     const id = await newSession();
 
     expect(await sessions.consumeQuestion(id)).toBe(2);
@@ -65,29 +82,45 @@ describe('Sessions (e2e)', () => {
     const error = await sessions.consumeQuestion(id).catch((e: unknown) => e);
     expect(error).toBeInstanceOf(HttpException);
     expect((error as HttpException).getStatus()).toBe(429);
-    expect((error as HttpException).message).toBe(`Limite de ${MAX} questions atteinte pour cette session`);
+    expect((error as HttpException).message).toBe(
+      `Limite de ${MAX} questions atteinte pour cette session`,
+    );
 
-    const res = await request(app.getHttpServer()).get('/sessions/current').set('X-Session-Id', id).expect(200);
+    const res = await request(app.getHttpServer())
+      .get('/sessions/current')
+      .set('X-Session-Id', id)
+      .expect(200);
     expect(res.body.remainingQuestions).toBe(0);
   });
 
   it('deux requêtes simultanées pour la dernière question : une seule passe', async () => {
     for (let round = 0; round < 5; round++) {
       const id = await newSession();
-      await db.query('UPDATE sessions SET question_count = $2 WHERE id = $1', [id, MAX - 1]);
+      await db.query('UPDATE sessions SET question_count = $2 WHERE id = $1', [
+        id,
+        MAX - 1,
+      ]);
 
-      const results = await Promise.allSettled([sessions.consumeQuestion(id), sessions.consumeQuestion(id)]);
+      const results = await Promise.allSettled([
+        sessions.consumeQuestion(id),
+        sessions.consumeQuestion(id),
+      ]);
 
       expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
       expect(results.filter((r) => r.status === 'rejected')).toHaveLength(1);
-      const [{ question_count }] = await db.query('SELECT question_count FROM sessions WHERE id = $1', [id]);
+      const [{ question_count }] = await db.query(
+        'SELECT question_count FROM sessions WHERE id = $1',
+        [id],
+      );
       expect(question_count).toBe(MAX);
     }
   });
 
   it('dix requêtes simultanées avec 3 questions restantes : exactement 3 passent', async () => {
     const id = await newSession();
-    const results = await Promise.allSettled(Array.from({ length: 10 }, () => sessions.consumeQuestion(id)));
+    const results = await Promise.allSettled(
+      Array.from({ length: 10 }, () => sessions.consumeQuestion(id)),
+    );
     expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(MAX);
   });
 
@@ -96,16 +129,27 @@ describe('Sessions (e2e)', () => {
     await sessions.consumeQuestion(id);
     await sessions.refundQuestion(id);
 
-    const res = await request(app.getHttpServer()).get('/sessions/current').set('X-Session-Id', id).expect(200);
+    const res = await request(app.getHttpServer())
+      .get('/sessions/current')
+      .set('X-Session-Id', id)
+      .expect(200);
     expect(res.body.remainingQuestions).toBe(MAX);
   });
 
   it('refuse une session de plus de 24 h', async () => {
     const id = await newSession();
-    await db.query(`UPDATE sessions SET created_at = now() - interval '25 hours' WHERE id = $1`, [id]);
+    await db.query(
+      `UPDATE sessions SET created_at = now() - interval '25 hours' WHERE id = $1`,
+      [id],
+    );
 
-    const res = await request(app.getHttpServer()).get('/sessions/current').set('X-Session-Id', id).expect(401);
-    expect(res.body.message).toBe('Session inconnue ou expirée (plus de 24 h) : crée une nouvelle session');
+    const res = await request(app.getHttpServer())
+      .get('/sessions/current')
+      .set('X-Session-Id', id)
+      .expect(401);
+    expect(res.body.message).toBe(
+      'Session inconnue ou expirée (plus de 24 h) : crée une nouvelle session',
+    );
     await expect(sessions.consumeQuestion(id)).rejects.toThrow();
   });
 
@@ -113,7 +157,10 @@ describe('Sessions (e2e)', () => {
     const server = app.getHttpServer();
     const missing = await request(server).get('/sessions/current').expect(401);
     expect(missing.body.message).toContain('X-Session-Id manquant');
-    await request(server).get('/sessions/current').set('X-Session-Id', 'pas-un-uuid').expect(401);
+    await request(server)
+      .get('/sessions/current')
+      .set('X-Session-Id', 'pas-un-uuid')
+      .expect(401);
     await request(server)
       .get('/sessions/current')
       .set('X-Session-Id', '00000000-0000-4000-8000-000000000000')
@@ -124,28 +171,42 @@ describe('Sessions (e2e)', () => {
     const server = app.getHttpServer();
     /* le client ajoute une fausse IP à gauche : seule l'IP ajoutée par le proxy (à droite) compte */
     const post = (ip: string) =>
-      request(server).post('/sessions').set('X-Forwarded-For', `6.6.6.6, ${ip}`);
+      request(server)
+        .post('/sessions')
+        .set('X-Forwarded-For', `6.6.6.6, ${ip}`);
 
+    const blockedIp = randomIp();
+    const otherIp = randomIp();
+    usedIps.push(blockedIp, otherIp);
     for (let i = 0; i < CREATE_LIMIT; i++) {
-      const res = await post('198.51.100.7').expect(201);
+      const res = await post(blockedIp).expect(201);
       created.push(res.body.sessionId);
     }
-    const refused = await post('198.51.100.7').expect(429);
+    const refused = await post(blockedIp).expect(429);
     expect(refused.headers['retry-after']).toBeDefined();
 
-    const other = await post('198.51.100.8').expect(201);
+    const other = await post(otherIp).expect(201);
     created.push(other.body.sessionId);
   });
 
   it('supprime les sessions expirées (et leurs documents) à chaque création', async () => {
     const id = await newSession();
-    await db.query(`INSERT INTO documents (session_id, title) VALUES ($1, 'vieux pdf')`, [id]);
-    await db.query(`UPDATE sessions SET created_at = now() - interval '25 hours' WHERE id = $1`, [id]);
+    await db.query(
+      `INSERT INTO documents (session_id, title) VALUES ($1, 'vieux pdf')`,
+      [id],
+    );
+    await db.query(
+      `UPDATE sessions SET created_at = now() - interval '25 hours' WHERE id = $1`,
+      [id],
+    );
 
     await newSession();
 
     const left = await db.query('SELECT 1 FROM sessions WHERE id = $1', [id]);
-    const docs = await db.query('SELECT 1 FROM documents WHERE session_id = $1', [id]);
+    const docs = await db.query(
+      'SELECT 1 FROM documents WHERE session_id = $1',
+      [id],
+    );
     expect(left).toHaveLength(0);
     expect(docs).toHaveLength(0);
   });

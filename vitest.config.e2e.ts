@@ -6,6 +6,7 @@ export default defineConfig({
     globals: true,
     root: './',
     include: ['**/*.e2e-spec.ts'],
+    setupFiles: ['./test/setup-e2e.ts'],
     /* base distante (Neon) : chaque requête coûte plusieurs centaines de ms */
     testTimeout: 30_000,
     hookTimeout: 60_000,
