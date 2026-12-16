@@ -3,8 +3,9 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { ValidationPipe } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import type { NestExpressApplication } from '@nestjs/platform-express';
-import { AppModule } from './app.module.js';
+import { AppModule, ObserveInstrument } from './app.module.js';
 import { UniformHttpErrorFilter } from './http/http-error.filter.js';
+import { httpLoggerMiddleware } from './http/http-logger.middleware.js';
 
 /* charge .env en local ; en prod les variables viennent de l'environnement */
 if (existsSync('.env')) process.loadEnvFile('.env');
@@ -14,10 +15,15 @@ let sharedAppPromise: Promise<NestExpressApplication> | undefined;
 /* application créée une seule fois par instance puis réutilisée (serverless Vercel/Fluid comme le serveur local) */
 export function getSharedApp(): Promise<NestExpressApplication> {
   sharedAppPromise ??= (async () => {
-    const app = await NestFactory.create<NestExpressApplication>(AppModule);
+    const app = await NestFactory.create<NestExpressApplication>(AppModule, {
+      instrument: ObserveInstrument,
+    });
 
     /* derrière un proxy (1 saut) : req.ip = IP ajoutée par le proxy dans X-Forwarded-For ; sur Vercel, le rate-limit n'utilise que x-vercel-forwarded-for */
     app.set('trust proxy', 1);
+
+    /* log couleur des requêtes HTTP entrantes (comme NestJS par défaut dans un terminal TTY) */
+    app.use(httpLoggerMiddleware);
 
     /* le front Vercel doit pouvoir appeler l'API : jamais '*', barre finale retirée */
     const allowedOrigin = (
