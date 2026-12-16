@@ -56,7 +56,7 @@ describe('DocumentsService (traitements PDF simultanés)', () => {
         {
           provide: ConfigService,
           useValue: {
-            get: (k: string) => ({ MAX_PDF_MB: 20, MAX_PDF_PAGES: 15 })[k],
+            get: (k: string) => ({ MAX_PDF_MB: 4, MAX_PDF_PAGES: 15 })[k],
           },
         },
       ],

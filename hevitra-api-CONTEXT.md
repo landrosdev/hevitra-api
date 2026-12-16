@@ -94,7 +94,7 @@ Tables : `sessions`, `documents`, `chunks`, `questions`, `question_sources`, `da
 
 ## Limites de sécurité
 
-- PDF : `MAX_PDF_MB` (20 Mo par défaut) et `MAX_PDF_PAGES` (15 pages par défaut), 3 documents par session, 5 envois par IP toutes les 15 min (en base)
+- PDF : `MAX_PDF_MB` (4 Mo par défaut) et `MAX_PDF_PAGES` (15 pages par défaut), 3 documents par session, 5 envois par IP toutes les 15 min (en base)
 - Question : 500 caractères au maximum, jamais journalisée (ni réponse, ni passages)
 - Nombre de questions limité par session + plafond global quotidien `MAX_LLM_CALLS_PER_DAY` **en base** (`daily_llm_usage`, une ligne par jour UTC, incrément atomique `INSERT ... ON CONFLICT ... WHERE call_count < max` : correct en multi-instances, remise à zéro à minuit UTC par nouvelle ligne)
 - Clés (OpenRouter, Groq, base de données) uniquement dans les variables d'environnement, jamais dans le code
@@ -106,7 +106,7 @@ Tables : `sessions`, `documents`, `chunks`, `questions`, `question_sources`, `da
 `DATABASE_URL`, `RATE_LIMIT_SECRET`, `ALLOWED_ORIGIN`, `MAX_QUESTIONS_PER_SESSION`, `MAX_LLM_CALLS_PER_DAY`, `MAX_PDF_MB`, `MAX_PDF_PAGES`, `RETRIEVAL_MIN_SCORE`, `EMBEDDINGS_PROVIDER`, `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN`, `LLM_PROVIDER`, `GROQ_API_KEY`, `GROQ_MODEL`, `OPENROUTER_API_KEY`, `OPENROUTER_MODEL`, `OPENROUTER_FALLBACK_MODEL`, `OPENROUTER_SECOND_FALLBACK_MODEL` — `.env.example` liste exactement ces variables (un commentaire court chacune, « facultatif » et valeur par défaut réelle, lue dans le schéma, pour les facultatives) et rien d'autre ; un test unitaire vérifie l'égalité des deux listes dans les deux sens, et le README renvoie à `.env.example` au lieu de dupliquer les valeurs par défaut
 
 - Tests e2e : ils chargent `.env.test` (gitignoré, `DATABASE_URL` d'une base de test dédiée) via `test/setup-e2e.ts` et **refusent de démarrer s'il est absent** — jamais la base de `.env` ; les suites nettoient leurs données (sessions/documents créés, ligne `daily_llm_usage`, lignes `ip_rate_limits` des IP de test)
-- `MAX_PDF_MB` (défaut 20) et `MAX_PDF_PAGES` (défaut 15) : limites des PDF envoyés
+- `MAX_PDF_MB` (défaut 4) et `MAX_PDF_PAGES` (défaut 15) : limites des PDF envoyés
 - `MAX_LLM_CALLS_PER_DAY` (défaut 40) : plafond global quotidien des **appels HTTP réels envoyés au fournisseur** (principal, secours et nouvelles tentatives 5xx compris) ; compteur **en base** (`daily_llm_usage`, une ligne par jour UTC), incrément atomique refusant au-delà du plafond, remise à zéro à minuit UTC — le compteur de session d'une question dont l'appel échoue est rendu, mais les appels réellement partis restent comptés
 - `RETRIEVAL_MIN_SCORE` (défaut `0.40`, calibré pour `bge-m3`) : score minimal (`1 - distance cosinus`) du meilleur morceau, sous lequel `retrieval` renvoie une liste vide (mesuré sur 48 questions / 3 docs : 30/30 pertinents `>= 0.4339`, 16/18 hors sujet `< 0.40`, 2 hors sujet à vocabulaire proche `0.4127`–`0.4614` filtrés ensuite par le prompt LLM)
 - `EMBEDDINGS_PROVIDER` (`cloudflare` par défaut, ou `local`) : choisit l'implémentation d'embeddings ; `CLOUDFLARE_ACCOUNT_ID` et `CLOUDFLARE_API_TOKEN` obligatoires si `EMBEDDINGS_PROVIDER=cloudflare` (allocation gratuite Cloudflare Workers AI : 10 000 neurones/jour à 00:00 UTC ; `@cf/baai/bge-m3` = 1 075 neurones / M tokens, _Zero data retention = Yes_)

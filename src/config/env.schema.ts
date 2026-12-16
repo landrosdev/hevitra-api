@@ -28,7 +28,7 @@ export const envSchema = z
     /* plafond global quotidien d'appels LLM en base (sous la limite de 50 RPD gratuite OpenRouter) */
     MAX_LLM_CALLS_PER_DAY: z.coerce.number().int().positive().default(40),
     /* limites des PDF envoyés, à ajuster après mesure sur l'hébergeur cible */
-    MAX_PDF_MB: z.coerce.number().positive().default(20),
+    MAX_PDF_MB: z.coerce.number().positive().default(4),
     MAX_PDF_PAGES: z.coerce.number().int().positive().default(15),
     /* score minimal de proximité (1 - distance cosinus) pour retenir les passages (calibré pour bge-m3) */
     RETRIEVAL_MIN_SCORE: z.coerce.number().min(-1).max(1).default(0.4),
