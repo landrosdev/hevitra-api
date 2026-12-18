@@ -1,10 +1,10 @@
 import {
   ForbiddenException,
-  HttpException,
   HttpStatus,
   Logger,
   ServiceUnavailableException,
 } from '@nestjs/common';
+import { DailyLlmLimitError } from '../http/errors.js';
 import { ConfigService } from '@nestjs/config';
 import { Test } from '@nestjs/testing';
 import { DataSource } from 'typeorm';
@@ -253,11 +253,12 @@ describe('QuestionsService & prompt helpers', () => {
     const err = await service
       .ask(SESSION_ID, { documentId: DOC_ID, question: 'Q3 ?' })
       .catch((e: unknown) => e);
-    expect(err).toBeInstanceOf(HttpException);
-    expect((err as HttpException).getStatus()).toBe(
+    expect(err).toBeInstanceOf(DailyLlmLimitError);
+    expect((err as DailyLlmLimitError).code).toBe('DAILY_LLM_LIMIT');
+    expect((err as DailyLlmLimitError).getStatus()).toBe(
       HttpStatus.TOO_MANY_REQUESTS,
     );
-    expect((err as HttpException).message).toBe(
+    expect((err as DailyLlmLimitError).message).toBe(
       'Limite quotidienne de la démo atteinte',
     );
     expect(generate).not.toHaveBeenCalled();

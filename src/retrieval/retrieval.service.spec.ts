@@ -1,10 +1,11 @@
-import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
+import { BadRequestException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Test, TestingModule } from '@nestjs/testing';
 import { DataSource } from 'typeorm';
 import { EmbeddingsService } from '../embeddings/embeddings.service.js';
 import { RetrievalService } from './retrieval.service.js';
 import { DEFAULT_RETRIEVAL_LIMIT } from './retrieval.types.js';
+import { DocumentForbiddenError, DocumentNotFoundError } from '../http/errors.js';
 
 vi.mock('@huggingface/transformers', () => ({ env: {}, pipeline: vi.fn() }));
 
@@ -34,24 +35,32 @@ describe('RetrievalService', () => {
   });
 
   it('refuse un identifiant mal formé ou inexistant sans calculer d’embedding', async () => {
-    await expect(
-      service.findRelevantChunks({ documentId: 'pas-un-uuid', sessionId: SESSION_A, question: 'Test ?' }),
-    ).rejects.toThrow(NotFoundException);
+    const errInconnu = await service
+      .findRelevantChunks({ documentId: 'pas-un-uuid', sessionId: SESSION_A, question: 'Test ?' })
+      .catch((e: unknown) => e);
+    expect(errInconnu).toBeInstanceOf(DocumentNotFoundError);
+    expect((errInconnu as DocumentNotFoundError).code).toBe('DOCUMENT_NOT_FOUND');
+    expect((errInconnu as DocumentNotFoundError).getStatus()).toBe(404);
     expect(query).not.toHaveBeenCalled();
 
     query.mockResolvedValueOnce([]);
-    await expect(
-      service.findRelevantChunks({ documentId: DOC_ID, sessionId: SESSION_A, question: 'Test ?' }),
-    ).rejects.toThrow(NotFoundException);
+    const errIntrouvable = await service
+      .findRelevantChunks({ documentId: DOC_ID, sessionId: SESSION_A, question: 'Test ?' })
+      .catch((e: unknown) => e);
+    expect(errIntrouvable).toBeInstanceOf(DocumentNotFoundError);
+    expect((errIntrouvable as DocumentNotFoundError).code).toBe('DOCUMENT_NOT_FOUND');
     expect(embed).not.toHaveBeenCalled();
   });
 
   it('refuse un document appartenant à une autre session', async () => {
     query.mockResolvedValueOnce([{ is_example: false, session_id: SESSION_B }]);
 
-    await expect(
-      service.findRelevantChunks({ documentId: DOC_ID, sessionId: SESSION_A, question: 'Secret ?' }),
-    ).rejects.toThrow(ForbiddenException);
+    const errInterdit = await service
+      .findRelevantChunks({ documentId: DOC_ID, sessionId: SESSION_A, question: 'Secret ?' })
+      .catch((e: unknown) => e);
+    expect(errInterdit).toBeInstanceOf(DocumentForbiddenError);
+    expect((errInterdit as DocumentForbiddenError).code).toBe('DOCUMENT_FORBIDDEN');
+    expect((errInterdit as DocumentForbiddenError).getStatus()).toBe(403);
     expect(embed).not.toHaveBeenCalled();
   });
 

@@ -1,9 +1,10 @@
-import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { DataSource } from 'typeorm';
 import type { Env } from '../config/env.schema.js';
 import { EmbeddingsService } from '../embeddings/embeddings.service.js';
 import { DEFAULT_RETRIEVAL_LIMIT, type RetrieveChunksParams, type RetrievedChunk } from './retrieval.types.js';
+import { DocumentForbiddenError, DocumentNotFoundError } from '../http/errors.js';
 
 interface DocumentAccessRow {
   is_example: boolean;
@@ -79,10 +80,10 @@ export class RetrievalService {
       : [];
 
     if (!doc) {
-      throw new NotFoundException('Document introuvable');
+      throw new DocumentNotFoundError();
     }
     if (!doc.is_example && doc.session_id !== sessionId) {
-      throw new ForbiddenException('Accès refusé à ce document');
+      throw new DocumentForbiddenError();
     }
   }
 }

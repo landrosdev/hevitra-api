@@ -1,6 +1,7 @@
-import { HttpException, HttpStatus, Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { LlmQuotaService } from '../llm/llm-quota.service.js';
+import { DailyLlmLimitError } from '../http/errors.js';
 import { LLM_PROVIDER, type LlmProvider } from '../llm/llm.types.js';
 import { RetrievalService } from '../retrieval/retrieval.service.js';
 import type { RetrievedChunk } from '../retrieval/retrieval.types.js';
@@ -41,7 +42,7 @@ export class QuestionsService {
 
     if (!(await this.quota.hasRemaining())) {
       await this.sessions.refundQuestion(sessionId);
-      throw new HttpException('Limite quotidienne de la démo atteinte', HttpStatus.TOO_MANY_REQUESTS);
+      throw new DailyLlmLimitError();
     }
 
     const ordered = orderChunksForPrompt(chunks);

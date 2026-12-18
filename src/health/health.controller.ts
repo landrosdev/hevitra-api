@@ -6,7 +6,7 @@ export interface HealthStatus {
   timestamp: string;
 }
 
-/* GET /health : indique que l'API répond (utilisé par Hugging Face Spaces et le front) */
+/* GET /health : indique que l'API répond (utilisé par le front et pour les vérifications de disponibilité) */
 @Controller('health')
 export class HealthController {
   @Get()

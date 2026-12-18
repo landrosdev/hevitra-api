@@ -5,7 +5,7 @@ Backend NestJS de l'assistant documentaire **Hevitra** (RAG sur documents PDF av
 ## Déploiement Vercel (serverless)
 
 - **Point d'entrée :** `api/index.ts` délègue à l'application Nest créée une seule fois par instance dans `src/main.ts` (`getSharedApp()`, réutilisée entre les appels) ; `vercel.json` réécrit toutes les routes vers cette fonction et fixe `maxDuration` à 60 s (un PDF de 15 pages prend ~8 s mesurées).
-- **Bundle :** `@huggingface/transformers` (modèle local) est une dépendance de développement, absente du paquet de production — `node_modules` de production mesuré à ~47 Mo (`npm ci --omit=dev`), très sous la limite Vercel de 250 Mo.
+- **Bundle :** le moteur de modèles local (`@huggingface/transformers`) est une dépendance de développement, absente du paquet de production — `node_modules` de production mesuré à ~47 Mo (`npm ci --omit=dev`), très sous la limite Vercel de 250 Mo.
 - **Neon :** une seule variable `DATABASE_URL` pour l'application, les migrations et le seed — en local, l'URL **directe** Neon ; sur Vercel, l'URL **pooled** (`-pooler`) ; dans les deux cas `sslmode=verify-full` et sans `channel_binding`.
 - **État partagé :** quota LLM quotidien et limitation de débit par IP sont **en base** (une ligne par jour UTC / fenêtre glissante avec IP hachée), car les instances serverless ne partagent pas leur mémoire.
 

@@ -1,5 +1,6 @@
-import { Injectable, UnprocessableEntityException } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { Worker } from 'node:worker_threads';
+import { PdfTooManyPagesError, PdfUnreadableError } from '../../http/errors.js';
 
 export interface ExtractedPdf {
   pageCount: number;
@@ -34,7 +35,7 @@ export class PdfExtractor {
     return new Promise<ExtractedPdf>((resolve, reject) => {
       const timer = setTimeout(() => {
         void worker.terminate();
-        reject(new UnprocessableEntityException("Extraction du PDF trop longue : le fichier est peut-être corrompu"));
+        reject(new PdfUnreadableError("Extraction du PDF trop longue : le fichier est peut-être corrompu"));
       }, EXTRACTION_TIMEOUT_MS);
 
       const done = (fn: () => void) => {
@@ -47,7 +48,7 @@ export class PdfExtractor {
         done(() =>
           msg.type === 'too-many-pages'
             ? reject(
-                new UnprocessableEntityException(
+                new PdfTooManyPagesError(
                   `Le PDF a ${msg.pageCount} pages : le maximum est de ${maxPages} pages`,
                 ),
               )
@@ -56,10 +57,10 @@ export class PdfExtractor {
       );
       /* jamais de détail du contenu dans l'erreur renvoyée */
       worker.once('error', () =>
-        done(() => reject(new UnprocessableEntityException('PDF illisible ou corrompu'))),
+        done(() => reject(new PdfUnreadableError('PDF illisible ou corrompu'))),
       );
       worker.once('exit', (code) => {
-        if (code !== 0) done(() => reject(new UnprocessableEntityException('PDF illisible ou corrompu')));
+        if (code !== 0) done(() => reject(new PdfUnreadableError('PDF illisible ou corrompu')));
       });
     });
   }

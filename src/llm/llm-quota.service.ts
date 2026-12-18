@@ -1,7 +1,8 @@
-import { HttpException, HttpStatus, Injectable } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { DataSource } from 'typeorm';
 import type { Env } from '../config/env.schema.js';
+import { DailyLlmLimitError } from '../http/errors.js';
 
 /* compteur global quotidien d'appels LLM en base (partagé entre instances serverless, remise à zéro à 00:00 UTC) */
 @Injectable()
@@ -32,7 +33,7 @@ export class LlmQuotaService {
       [this.maxCallsPerDay],
     );
     if (!row) {
-      throw new HttpException('Limite quotidienne de la démo atteinte', HttpStatus.TOO_MANY_REQUESTS);
+      throw new DailyLlmLimitError();
     }
   }
 

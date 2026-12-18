@@ -1,10 +1,5 @@
 import { Global, Module } from '@nestjs/common';
-import {
-  HttpException,
-  HttpStatus,
-  Logger,
-  ServiceUnavailableException,
-} from '@nestjs/common';
+import { HttpStatus, Logger } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { Test } from '@nestjs/testing';
 import { DataSource } from 'typeorm';
@@ -17,6 +12,7 @@ import {
   type LlmMessage,
   type LlmProvider,
 } from './llm.types.js';
+import { LlmRateLimitedError, LlmUnavailableError } from '../http/errors.js';
 
 const SECRET_KEY = 'gsk_super_secret_test_key_12345';
 
@@ -111,8 +107,9 @@ describe('GroqLlmProvider', () => {
     );
 
     const err = await provider.generate(MESSAGES).catch((e: unknown) => e);
-    expect(err).toBeInstanceOf(ServiceUnavailableException);
-    expect((err as ServiceUnavailableException).message).toBe(
+    expect(err).toBeInstanceOf(LlmUnavailableError);
+    expect((err as LlmUnavailableError).code).toBe('LLM_UNAVAILABLE');
+    expect((err as LlmUnavailableError).message).toBe(
       'Service de génération temporairement indisponible',
     );
     expect(fetchMock).toHaveBeenCalledTimes(1);
@@ -142,8 +139,9 @@ describe('GroqLlmProvider', () => {
     );
 
     const err = await provider.generate(MESSAGES).catch((e: unknown) => e);
-    expect(err).toBeInstanceOf(ServiceUnavailableException);
-    expect((err as ServiceUnavailableException).message).toBe(
+    expect(err).toBeInstanceOf(LlmUnavailableError);
+    expect((err as LlmUnavailableError).code).toBe('LLM_UNAVAILABLE');
+    expect((err as LlmUnavailableError).message).toBe(
       'Service de génération temporairement indisponible',
     );
     expect(fetchMock).toHaveBeenCalledTimes(1);
@@ -165,11 +163,12 @@ describe('GroqLlmProvider', () => {
     );
 
     const err = await provider.generate(MESSAGES).catch((e: unknown) => e);
-    expect(err).toBeInstanceOf(HttpException);
-    expect((err as HttpException).getStatus()).toBe(
+    expect(err).toBeInstanceOf(LlmRateLimitedError);
+    expect((err as LlmRateLimitedError).code).toBe('LLM_RATE_LIMITED');
+    expect((err as LlmRateLimitedError).getStatus()).toBe(
       HttpStatus.TOO_MANY_REQUESTS,
     );
-    expect((err as HttpException).message).toBe(
+    expect((err as LlmRateLimitedError).message).toBe(
       'Service de réponse temporairement saturé, réessaie dans un instant',
     );
     expect(fetchMock).toHaveBeenCalledTimes(1);
@@ -186,7 +185,8 @@ describe('GroqLlmProvider', () => {
     );
 
     const err = await provider.generate(MESSAGES).catch((e: unknown) => e);
-    expect(err).toBeInstanceOf(ServiceUnavailableException);
+    expect(err).toBeInstanceOf(LlmUnavailableError);
+    expect((err as LlmUnavailableError).code).toBe('LLM_UNAVAILABLE');
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 

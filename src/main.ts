@@ -68,6 +68,7 @@ export async function handleRequest(
         JSON.stringify({
           statusCode: 500,
           message: 'Erreur interne du serveur',
+          code: 'INTERNAL_ERROR',
         }),
       );
     }

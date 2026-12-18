@@ -1,16 +1,20 @@
-import { HttpException, HttpStatus, Injectable } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { DataSource } from 'typeorm';
 import type { Env } from '../config/env.schema.js';
-import { type ActiveSession, type SessionView, SESSION_TTL_SQL } from './session.types.js';
+import {
+  type ActiveSession,
+  type SessionView,
+  SESSION_TTL_MS,
+  SESSION_TTL_SQL,
+} from './session.types.js';
+import { SessionQuestionLimitError } from '../http/errors.js';
 
 interface SessionRow {
   id: string;
   question_count: number;
   created_at: Date;
 }
-
-const DAY_MS = 24 * 60 * 60 * 1000;
 
 @Injectable()
 export class SessionsService {
@@ -53,12 +57,20 @@ export class SessionsService {
       [id, this.maxQuestions],
     );
     if (!row) {
-      throw new HttpException(
+      throw new SessionQuestionLimitError(
         `Limite de ${this.maxQuestions} questions atteinte pour cette session`,
-        HttpStatus.TOO_MANY_REQUESTS,
       );
     }
     return this.maxQuestions - row.question_count;
+  }
+
+  /* la session avec cet id, quel que soit son âge (null si elle n'existe pas) */
+  async findById(id: string): Promise<SessionRow | null> {
+    const [row] = await this.dataSource.query<SessionRow[]>(
+      `SELECT id, question_count, created_at FROM sessions WHERE id = $1`,
+      [id],
+    );
+    return row ?? null;
   }
 
   /* rend la question à la session si l'appel au LLM échoue */
@@ -73,7 +85,7 @@ export class SessionsService {
     return {
       sessionId: session.id,
       remainingQuestions: Math.max(0, this.maxQuestions - session.questionCount),
-      expiresAt: new Date(session.createdAt.getTime() + DAY_MS).toISOString(),
+      expiresAt: new Date(session.createdAt.getTime() + SESSION_TTL_MS).toISOString(),
     };
   }
 

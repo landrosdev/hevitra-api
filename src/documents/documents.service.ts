@@ -1,12 +1,4 @@
-import {
-  BadRequestException,
-  ForbiddenException,
-  Injectable,
-  Logger,
-  PayloadTooLargeException,
-  UnprocessableEntityException,
-  UnsupportedMediaTypeException,
-} from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { DataSource, type EntityManager } from 'typeorm';
 import type { Env } from '../config/env.schema.js';
@@ -20,6 +12,13 @@ import {
 } from './document.types.js';
 import { PdfExtractor } from './pdf/pdf-extractor.js';
 import { MIN_PAGE_CHARS, cleanPageText, isPdf } from './pdf/pdf-text.js';
+import {
+  FileMissingError,
+  FileNotPdfError,
+  FileTooLargeError,
+  PdfNoTextError,
+  SessionDocumentLimitError,
+} from '../http/errors.js';
 
 interface DocumentRow {
   id: string;
@@ -75,13 +74,9 @@ export class DocumentsService {
     title: string,
     owner: Owner,
   ): Promise<UploadedDocumentView> {
-    if (!buffer?.length)
-      throw new BadRequestException(
-        'Aucun fichier reçu : envoie le PDF dans le champ "file"',
-      );
+    if (!buffer?.length) throw new FileMissingError();
     if (buffer.length > this.maxBytes) throw this.tooLarge();
-    if (!isPdf(buffer))
-      throw new UnsupportedMediaTypeException("Le fichier n'est pas un PDF");
+    if (!isPdf(buffer)) throw new FileNotPdfError();
     if ('sessionId' in owner)
       await this.assertBelowLimit(this.dataSource.manager, owner.sessionId);
 
@@ -98,9 +93,7 @@ export class DocumentsService {
       .filter((p) => p.text.length >= MIN_PAGE_CHARS);
     const totalChars = textPages.reduce((n, p) => n + p.text.length, 0);
     if (totalChars < MIN_DOCUMENT_CHARS) {
-      throw new UnprocessableEntityException(
-        "Ce PDF ne contient pas de texte lisible (PDF scanné ?) : la reconnaissance d'images (OCR) n'est pas prise en charge",
-      );
+      throw new PdfNoTextError();
     }
 
     const chunks = chunkPages(textPages);
@@ -135,8 +128,8 @@ export class DocumentsService {
     return { ...this.toView(document), chunkCount: chunks.length };
   }
 
-  tooLarge(): PayloadTooLargeException {
-    return new PayloadTooLargeException(
+  tooLarge(): FileTooLargeError {
+    return new FileTooLargeError(
       `Fichier trop volumineux : le maximum est de ${this.maxMb} Mo`,
     );
   }
@@ -156,7 +149,7 @@ export class DocumentsService {
       [sessionId],
     );
     if (n >= MAX_DOCUMENTS_PER_SESSION) {
-      throw new ForbiddenException(
+      throw new SessionDocumentLimitError(
         `Limite de ${MAX_DOCUMENTS_PER_SESSION} documents par session atteinte`,
       );
     }

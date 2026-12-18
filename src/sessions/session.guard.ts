@@ -2,12 +2,21 @@ import {
   type CanActivate,
   type ExecutionContext,
   Injectable,
-  UnauthorizedException,
   createParamDecorator,
 } from '@nestjs/common';
 import type { Request } from 'express';
 import { SessionsService } from './sessions.service.js';
-import { type ActiveSession, SESSION_HEADER } from './session.types.js';
+import {
+  type ActiveSession,
+  SESSION_HEADER,
+  SESSION_TTL_MS,
+} from './session.types.js';
+import {
+  SessionExpiredError,
+  SessionMissingError,
+  SessionNotFoundError,
+  SessionInvalidError,
+} from '../http/errors.js';
 
 type RequestWithSession = Request & { hevitraSession?: ActiveSession };
 
@@ -23,15 +32,21 @@ export class SessionGuard implements CanActivate {
     const id = request.header(SESSION_HEADER);
 
     if (!id) {
-      throw new UnauthorizedException(`En-tête X-Session-Id manquant : crée une session avec POST /sessions`);
+      throw new SessionMissingError();
     }
     /* un id mal formé ne va pas jusqu'à Postgres (qui renverrait une erreur de type uuid) */
-    const session = UUID_RE.test(id) ? await this.sessions.findActive(id) : null;
-    if (!session) {
-      throw new UnauthorizedException('Session inconnue ou expirée (plus de 24 h) : crée une nouvelle session');
+    if (!UUID_RE.test(id)) {
+      throw new SessionInvalidError();
+    }
+    const row = await this.sessions.findById(id);
+    if (!row) {
+      throw new SessionNotFoundError();
+    }
+    if (new Date(row.created_at).getTime() <= Date.now() - SESSION_TTL_MS) {
+      throw new SessionExpiredError();
     }
 
-    request.hevitraSession = session;
+    request.hevitraSession = { id: row.id, questionCount: row.question_count, createdAt: new Date(row.created_at) };
     return true;
   }
 }

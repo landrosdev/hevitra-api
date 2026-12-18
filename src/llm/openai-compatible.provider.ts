@@ -1,6 +1,11 @@
-import { HttpException, HttpStatus, Logger, ServiceUnavailableException } from '@nestjs/common';
+import { Logger } from '@nestjs/common';
 import type { LlmQuotaService } from './llm-quota.service.js';
 import type { LlmMessage, LlmProvider } from './llm.types.js';
+import {
+  type HevitraError,
+  LlmRateLimitedError,
+  LlmUnavailableError,
+} from '../http/errors.js';
 
 export const DEFAULT_LLM_TIMEOUT_MS = 25_000;
 export const DEFAULT_LLM_TOTAL_TIMEOUT_MS = 30_000;
@@ -129,7 +134,7 @@ export abstract class OpenAiCompatibleLlmProvider implements LlmProvider {
     const remainingMs = deadline - Date.now();
     if (remainingMs <= 0) {
       this.logger.error(`Délai global dépassé avant l’appel ${this.providerLabel}`);
-      throw new ServiceUnavailableException('Service de génération temporairement indisponible');
+      throw new LlmUnavailableError();
     }
 
     /* chaque appel réellement envoyé (principal, secours, retry) est décompté du plafond global en base */
@@ -153,7 +158,7 @@ export abstract class OpenAiCompatibleLlmProvider implements LlmProvider {
       } else {
         this.logger.error(`Erreur réseau lors de l’appel ${this.providerLabel}`);
       }
-      throw new ServiceUnavailableException('Service de génération temporairement indisponible');
+      throw new LlmUnavailableError();
     }
 
     if (!response.ok) {
@@ -171,13 +176,13 @@ export abstract class OpenAiCompatibleLlmProvider implements LlmProvider {
       payload = (await response.json()) as ChatCompletionResponse;
     } catch {
       this.logger.error(`Réponse JSON ${this.providerLabel} illisible`);
-      throw new ServiceUnavailableException('Service de génération temporairement indisponible');
+      throw new LlmUnavailableError();
     }
 
     const content = payload.choices?.[0]?.message?.content?.trim();
     if (!content) {
       this.logger.error(`Réponse ${this.providerLabel} vide ou incomplète`);
-      throw new ServiceUnavailableException('Service de génération temporairement indisponible');
+      throw new LlmUnavailableError();
     }
     return content;
   }
@@ -187,7 +192,7 @@ export abstract class OpenAiCompatibleLlmProvider implements LlmProvider {
     const remainingMs = deadline - Date.now();
     if (remainingMs <= ms) {
       this.logger.error(`Délai global dépassé avant la nouvelle tentative ${this.providerLabel}`);
-      throw new ServiceUnavailableException('Service de génération temporairement indisponible');
+      throw new LlmUnavailableError();
     }
     await new Promise((resolve) => setTimeout(resolve, ms));
   }
@@ -211,13 +216,10 @@ export abstract class OpenAiCompatibleLlmProvider implements LlmProvider {
     return cleaned.length > maxLen ? `${cleaned.slice(0, maxLen)}…` : cleaned;
   }
 
-  private toPublicHttpError(status: number): HttpException {
+  private toPublicHttpError(status: number): HevitraError {
     if (status === 429) {
-      return new HttpException(
-        'Service de réponse temporairement saturé, réessaie dans un instant',
-        HttpStatus.TOO_MANY_REQUESTS,
-      );
+      return new LlmRateLimitedError();
     }
-    return new ServiceUnavailableException('Service de génération temporairement indisponible');
+    return new LlmUnavailableError();
   }
 }

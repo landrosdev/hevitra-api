@@ -38,7 +38,7 @@ class TooLargeFilter implements ExceptionFilter {
       .switchToHttp()
       .getResponse<Response>()
       .status(413)
-      .json(error.getResponse());
+      .json({ statusCode: 413, message: error.message, code: error.code });
   }
 }
 

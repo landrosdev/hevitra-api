@@ -1,9 +1,10 @@
-import { HttpException, HttpStatus } from '@nestjs/common';
+import { HttpStatus } from '@nestjs/common';
 import type { ConfigService } from '@nestjs/config';
 import type { DataSource } from 'typeorm';
 import { createFakeQuotaDataSource } from '../../test/helpers/fake-quota-data-source.js';
 import type { Env } from '../config/env.schema.js';
 import { LlmQuotaService } from './llm-quota.service.js';
+import { DailyLlmLimitError } from '../http/errors.js';
 
 function makeQuota(maxCallsPerDay: number) {
   const fake = createFakeQuotaDataSource();
@@ -32,11 +33,12 @@ describe('LlmQuotaService (compteur en base)', () => {
     expect(await quota.getUsedCount()).toBe(2);
     expect(await quota.hasRemaining()).toBe(false);
     const error = await quota.consumeOrThrow().catch((e: unknown) => e);
-    expect(error).toBeInstanceOf(HttpException);
-    expect((error as HttpException).getStatus()).toBe(
+    expect(error).toBeInstanceOf(DailyLlmLimitError);
+    expect((error as DailyLlmLimitError).code).toBe('DAILY_LLM_LIMIT');
+    expect((error as DailyLlmLimitError).getStatus()).toBe(
       HttpStatus.TOO_MANY_REQUESTS,
     );
-    expect((error as HttpException).message).toBe(
+    expect((error as DailyLlmLimitError).message).toBe(
       'Limite quotidienne de la démo atteinte',
     );
   });

@@ -4,7 +4,6 @@ import {
   HttpStatus,
   Logger,
   Module,
-  ServiceUnavailableException,
 } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { Test } from '@nestjs/testing';
@@ -19,6 +18,7 @@ import {
   type LlmProvider,
 } from './llm.types.js';
 import { OpenRouterLlmProvider } from './openrouter.provider.js';
+import { LlmRateLimitedError, LlmUnavailableError } from '../http/errors.js';
 
 const SECRET_KEY = 'sk-or-v1-secret-test-key-99999';
 
@@ -121,8 +121,9 @@ describe('OpenRouterLlmProvider', () => {
     );
 
     const err = await provider.generate(MESSAGES).catch((e: unknown) => e);
-    expect(err).toBeInstanceOf(ServiceUnavailableException);
-    expect((err as ServiceUnavailableException).message).toBe(
+    expect(err).toBeInstanceOf(LlmUnavailableError);
+    expect((err as LlmUnavailableError).code).toBe('LLM_UNAVAILABLE');
+    expect((err as LlmUnavailableError).message).toBe(
       'Service de génération temporairement indisponible',
     );
     expect(fetchMock).toHaveBeenCalledTimes(1);
@@ -152,7 +153,8 @@ describe('OpenRouterLlmProvider', () => {
     );
 
     const err = await provider.generate(MESSAGES).catch((e: unknown) => e);
-    expect(err).toBeInstanceOf(ServiceUnavailableException);
+    expect(err).toBeInstanceOf(LlmUnavailableError);
+    expect((err as LlmUnavailableError).code).toBe('LLM_UNAVAILABLE');
     expect(fetchMock).toHaveBeenCalledTimes(1);
 
     const logged = errorSpy.mock.calls.flat().join(' ');
@@ -211,7 +213,8 @@ describe('OpenRouterLlmProvider', () => {
 
     const started = Date.now();
     const err = await withCap.generate(MESSAGES).catch((e: unknown) => e);
-    expect(err).toBeInstanceOf(ServiceUnavailableException);
+    expect(err).toBeInstanceOf(LlmUnavailableError);
+    expect((err as LlmUnavailableError).code).toBe('LLM_UNAVAILABLE');
     expect(Date.now() - started).toBeLessThan(150);
     expect(fetchMock.mock.calls.length).toBeLessThanOrEqual(2);
     expect(errorSpy.mock.calls.flat().join(' ')).not.toContain(SECRET_KEY);
@@ -232,8 +235,9 @@ describe('OpenRouterLlmProvider', () => {
     );
 
     const err = await provider.generate(MESSAGES).catch((e: unknown) => e);
-    expect(err).toBeInstanceOf(HttpException);
-    expect((err as HttpException).getStatus()).toBe(
+    expect(err).toBeInstanceOf(LlmRateLimitedError);
+    expect((err as LlmRateLimitedError).code).toBe('LLM_RATE_LIMITED');
+    expect((err as LlmRateLimitedError).getStatus()).toBe(
       HttpStatus.TOO_MANY_REQUESTS,
     );
     expect(fetchMock).toHaveBeenCalledTimes(1);
@@ -341,8 +345,9 @@ describe('OpenRouterLlmProvider', () => {
       );
 
     const err = await withFallback.generate(MESSAGES).catch((e: unknown) => e);
-    expect(err).toBeInstanceOf(ServiceUnavailableException);
-    expect((err as ServiceUnavailableException).message).toBe(
+    expect(err).toBeInstanceOf(LlmUnavailableError);
+    expect((err as LlmUnavailableError).code).toBe('LLM_UNAVAILABLE');
+    expect((err as LlmUnavailableError).message).toBe(
       'Service de génération temporairement indisponible',
     );
     expect(fetchMock).toHaveBeenCalledTimes(2);
