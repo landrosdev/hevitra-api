@@ -186,5 +186,53 @@ describe('UniformHttpErrorFilter (codes d’erreur stables)', () => {
         code: 'BAD_REQUEST',
       });
     });
+
+    it('corps Nest standard avec message tableau : code BAD_REQUEST et message texte', () => {
+      const { json, host } = captureResponse();
+      const exception = new HttpException(
+        {
+          statusCode: 400,
+          error: 'Bad Request',
+          message: ['autre: erreur de validation'],
+        },
+        HttpStatus.BAD_REQUEST,
+      );
+      filter.catch(exception, host);
+      expect(json).toHaveBeenCalledWith({
+        statusCode: 400,
+        message: 'autre: erreur de validation',
+        code: 'BAD_REQUEST',
+      });
+    });
+
+    it('corps Nest standard avec message texte : message conservé et code BAD_REQUEST', () => {
+      const { json, host } = captureResponse();
+      const exception = new HttpException(
+        {
+          statusCode: 400,
+          error: 'Bad Request',
+          message: 'Unexpected end of JSON input',
+        },
+        HttpStatus.BAD_REQUEST,
+      );
+      filter.catch(exception, host);
+      expect(json).toHaveBeenCalledWith({
+        statusCode: 400,
+        message: 'Unexpected end of JSON input',
+        code: 'BAD_REQUEST',
+      });
+    });
+  });
+
+  it('corps JSON illisible : 400 avec code BAD_REQUEST', () => {
+    const { status, json, host } = captureResponse();
+    const exception = Object.assign(new Error('parse'), { status: 400 });
+    filter.catch(exception, host);
+    expect(status).toHaveBeenCalledWith(400);
+    expect(json).toHaveBeenCalledWith({
+      statusCode: 400,
+      message: 'Corps de la requête invalide',
+      code: 'BAD_REQUEST',
+    });
   });
 });

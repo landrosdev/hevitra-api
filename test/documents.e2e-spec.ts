@@ -1,10 +1,10 @@
 import type { INestApplication } from '@nestjs/common';
-import type { NestExpressApplication } from '@nestjs/platform-express';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
 import { DataSource } from 'typeorm';
 import { IpRateLimitService } from '../src/rate-limit/ip-rate-limit.service.js';
 import { SessionsService } from '../src/sessions/sessions.service.js';
+import { configureHttpApp } from './helpers/http-app.js';
 import { frenchPage, makeImageOnlyPdf, makePdf } from './helpers/pdf.js';
 
 /* limites réduites pour les tests : les variables d'environnement passent avant .env */
@@ -44,7 +44,7 @@ describe('Documents (e2e)', () => {
       imports: [AppModule],
     }).compile();
     app = moduleRef.createNestApplication();
-    (app as NestExpressApplication).set('trust proxy', 1);
+    configureHttpApp(app);
     await app.init();
     db = app.get(DataSource);
     sessions = app.get(SessionsService);
@@ -127,12 +127,14 @@ describe('Documents (e2e)', () => {
     expect(res.body.message).toBe(
       'Le PDF a 11 pages : le maximum est de 10 pages',
     );
+    expect(res.body.code).toBe('PDF_TOO_MANY_PAGES');
   });
 
   it('PDF scanné sans texte refusé', async () => {
     const sessionId = await newSession();
     const res = await upload(sessionId, await makeImageOnlyPdf(2)).expect(422);
     expect(res.body.message).toContain('ne contient pas de texte lisible');
+    expect(res.body.code).toBe('PDF_NO_TEXT');
   });
 
   it('fichier texte renommé en .pdf refusé', async () => {
@@ -142,6 +144,7 @@ describe('Documents (e2e)', () => {
     );
     const res = await upload(sessionId, fake, 'faux.pdf').expect(415);
     expect(res.body.message).toBe("Le fichier n'est pas un PDF");
+    expect(res.body.code).toBe('FILE_NOT_PDF');
   });
 
   it('fichier trop gros refusé (limite de test : 1 Mo)', async () => {
@@ -154,6 +157,7 @@ describe('Documents (e2e)', () => {
     expect(res.body.message).toBe(
       'Fichier trop volumineux : le maximum est de 1 Mo',
     );
+    expect(res.body.code).toBe('FILE_TOO_LARGE');
   });
 
   it('PDF corrompu refusé proprement', async () => {
@@ -161,6 +165,7 @@ describe('Documents (e2e)', () => {
     const broken = Buffer.from('%PDF-1.7\n' + 'nimporte quoi '.repeat(200));
     const res = await upload(sessionId, broken).expect(422);
     expect(res.body.message).toBe('PDF illisible ou corrompu');
+    expect(res.body.code).toBe('PDF_UNREADABLE');
   });
 
   it('isolation : le document de la session A n’apparaît jamais pour la session B', async () => {
@@ -207,6 +212,7 @@ describe('Documents (e2e)', () => {
     expect(refused.body.message).toBe(
       'Limite de 3 documents par session atteinte',
     );
+    expect(refused.body.code).toBe('SESSION_DOCUMENT_LIMIT');
     const [{ n }] = await db.query(
       'SELECT count(*)::int AS n FROM documents WHERE session_id = $1',
       [sessionId],
@@ -240,5 +246,6 @@ describe('Documents (e2e)', () => {
     expect(refused.body.message).toBe(
       'Trop d’envois de PDF depuis cette IP, réessaie dans un instant',
     );
+    expect(refused.body.code).toBe('IP_RATE_LIMIT_DOCUMENT_UPLOAD');
   });
 });

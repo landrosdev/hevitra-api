@@ -7,6 +7,7 @@ import { EmbeddingsService } from '../src/embeddings/embeddings.service.js';
 import { IpRateLimitService } from '../src/rate-limit/ip-rate-limit.service.js';
 import { SESSION_CREATE_LIMIT as CREATE_LIMIT } from '../src/sessions/session.types.js';
 import { SessionsService } from '../src/sessions/sessions.service.js';
+import { configureHttpApp } from './helpers/http-app.js';
 
 /* valeur de test : les variables d'environnement passent avant .env */
 const MAX = 3;
@@ -39,7 +40,7 @@ describe('Sessions (e2e)', () => {
       .compile();
 
     app = moduleRef.createNestApplication<NestExpressApplication>();
-    (app as NestExpressApplication).set('trust proxy', 1);
+    configureHttpApp(app);
     await app.init();
     sessions = app.get(SessionsService);
     rateLimit = app.get(IpRateLimitService);
@@ -150,6 +151,7 @@ describe('Sessions (e2e)', () => {
     expect(res.body.message).toBe(
       'Session inconnue ou expirée (plus de 24 h) : crée une nouvelle session',
     );
+    expect(res.body.code).toBe('SESSION_EXPIRED');
     await expect(sessions.consumeQuestion(id)).rejects.toThrow();
   });
 
@@ -157,14 +159,17 @@ describe('Sessions (e2e)', () => {
     const server = app.getHttpServer();
     const missing = await request(server).get('/sessions/current').expect(401);
     expect(missing.body.message).toContain('X-Session-Id manquant');
-    await request(server)
+    expect(missing.body.code).toBe('SESSION_MISSING');
+    const invalid = await request(server)
       .get('/sessions/current')
       .set('X-Session-Id', 'pas-un-uuid')
       .expect(401);
-    await request(server)
+    expect(invalid.body.code).toBe('SESSION_INVALID');
+    const unknown = await request(server)
       .get('/sessions/current')
       .set('X-Session-Id', '00000000-0000-4000-8000-000000000000')
       .expect(401);
+    expect(unknown.body.code).toBe('SESSION_NOT_FOUND');
   });
 
   it('refuse les créations au-delà du plafond par IP, sans bloquer les autres IP', async () => {
@@ -184,6 +189,7 @@ describe('Sessions (e2e)', () => {
     }
     const refused = await post(blockedIp).expect(429);
     expect(refused.headers['retry-after']).toBeDefined();
+    expect(refused.body.code).toBe('IP_RATE_LIMIT_SESSION_CREATE');
 
     const other = await post(otherIp).expect(201);
     created.push(other.body.sessionId);

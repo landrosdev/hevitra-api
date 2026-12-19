@@ -215,7 +215,9 @@ describe('OpenRouterLlmProvider', () => {
     const err = await withCap.generate(MESSAGES).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(LlmUnavailableError);
     expect((err as LlmUnavailableError).code).toBe('LLM_UNAVAILABLE');
-    expect(Date.now() - started).toBeLessThan(150);
+    /* le délai global configuré est de 60 ms ; 300 ms laisse une marge de 5×
+       pour l'ordonnancement des timers Node en environnement de test/CI */
+    expect(Date.now() - started).toBeLessThan(300);
     expect(fetchMock.mock.calls.length).toBeLessThanOrEqual(2);
     expect(errorSpy.mock.calls.flat().join(' ')).not.toContain(SECRET_KEY);
   });

@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common';
 import type { Response } from 'express';
 import { HevitraError } from './errors.js';
+import { validationErrorFromIssues } from './validation-errors.js';
 
 /* format d'erreur uniforme : { statusCode, message, code } comme les exceptions Nest,
    jamais de détail interne renvoyé ; le code est stable (MAJUSCULES, anglais) et ne change
@@ -39,12 +40,47 @@ export class UniformHttpErrorFilter implements ExceptionFilter {
       }
       /* StandardSchemaValidationPipe (Zod) : le corps est le tableau d'issues de validation */
       if (Array.isArray(body)) {
-        const issue = body[0] ?? {};
-        response.status(400).json({
-          statusCode: 400,
+        const error = validationErrorFromIssues(body);
+        response.status(error.getStatus()).json({
+          statusCode: error.getStatus(),
+          message: error.message,
+          code: error.code,
+        });
+        return;
+      }
+      /* ValidationPipe class-validator (ou pipe par défaut) : { message: string[], error, statusCode } */
+      if (
+        body &&
+        typeof body === 'object' &&
+        'message' in body &&
+        Array.isArray((body as { message?: unknown }).message)
+      ) {
+        const messages = (body as { message: unknown[] }).message;
+        const first = messages.find((item) => typeof item === 'string');
+        const status = exception.getStatus();
+        response.status(status).json({
+          statusCode: status,
+          message: typeof first === 'string' ? first : 'Requête invalide',
+          code: 'BAD_REQUEST',
+        });
+        return;
+      }
+      /* autre erreur Nest objet sans code : on garde status et message, on ajoute le format uniforme */
+      if (body && typeof body === 'object') {
+        const status = exception.getStatus();
+        const rawMessage =
+          'message' in body
+            ? (body as { message?: unknown }).message
+            : undefined;
+        const rawCode =
+          'code' in body ? (body as { code?: unknown }).code : undefined;
+        response.status(status).json({
+          statusCode: status,
           message:
-            typeof issue.message === 'string' ? issue.message : 'Requête invalide',
-          code: validationIssueCode(issue),
+            typeof rawMessage === 'string'
+              ? rawMessage
+              : 'Requête invalide',
+          code: typeof rawCode === 'string' ? rawCode : 'BAD_REQUEST',
         });
         return;
       }
@@ -54,9 +90,11 @@ export class UniformHttpErrorFilter implements ExceptionFilter {
 
     /* corps JSON illisible (ex. parse Express) : erreur client propre, pas un 500 */
     if ((exception as { status?: unknown })?.status === 400) {
-      response
-        .status(400)
-        .json({ statusCode: 400, message: 'Corps de la requête invalide' });
+      response.status(400).json({
+        statusCode: 400,
+        message: 'Corps de la requête invalide',
+        code: 'BAD_REQUEST',
+      });
       return;
     }
 
@@ -68,19 +106,4 @@ export class UniformHttpErrorFilter implements ExceptionFilter {
       .status(500)
       .json({ statusCode: 500, message: 'Erreur interne du serveur', code: 'INTERNAL_ERROR' });
   }
-}
-
-/* déduit un code stable à partir de la structure de l'issue Zod (jamais de son message) */
-function validationIssueCode(issue: unknown): string {
-  const path =
-    issue && typeof issue === 'object' && 'path' in issue && Array.isArray(issue.path)
-      ? issue.path.join('.')
-      : '';
-  if (path.startsWith('question')) {
-    if ((issue as { code?: unknown }).code === 'too_small') return 'QUESTION_EMPTY';
-    if ((issue as { code?: unknown }).code === 'too_big') return 'QUESTION_TOO_LONG';
-    return 'QUESTION_INVALID';
-  }
-  if (path.startsWith('documentId')) return 'DOCUMENT_INVALID';
-  return 'BAD_REQUEST';
 }

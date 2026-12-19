@@ -1,16 +1,14 @@
-import {
-  HttpException,
-  type INestApplication,
-  ServiceUnavailableException,
-} from '@nestjs/common';
+import { HttpException, type INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
 import { DataSource } from 'typeorm';
 import { DocumentsService } from '../src/documents/documents.service.js';
+import { LlmUnavailableError } from '../src/http/errors.js';
 import { LlmQuotaService } from '../src/llm/llm-quota.service.js';
 import { LLM_PROVIDER, type LlmMessage } from '../src/llm/llm.types.js';
 import { NOT_FOUND_ANSWER } from '../src/questions/question.types.js';
 import { SessionsService } from '../src/sessions/sessions.service.js';
+import { configureHttpApp } from './helpers/http-app.js';
 import { makePdf } from './helpers/pdf.js';
 
 process.env.MAX_QUESTIONS_PER_SESSION = '3';
@@ -42,6 +40,7 @@ describe('Questions (e2e)', () => {
       .compile();
 
     app = moduleRef.createNestApplication();
+    configureHttpApp(app);
     await app.init();
     db = app.get(DataSource);
 
@@ -116,11 +115,15 @@ describe('Questions (e2e)', () => {
 
   it('3. question de 501 caractères refusée (400)', async () => {
     const sessionId = await newSession();
-    await request(app.getHttpServer())
+    const res = await request(app.getHttpServer())
       .post('/questions')
       .set('X-Session-Id', sessionId)
       .send({ documentId: exampleDocId, question: 'a'.repeat(501) })
       .expect(400);
+    expect(res.body.code).toBe('QUESTION_TOO_LONG');
+    expect(res.body.message).toBe(
+      'La question ne doit pas dépasser 500 caractères',
+    );
     expect(generate).not.toHaveBeenCalled();
   });
 
@@ -148,18 +151,17 @@ describe('Questions (e2e)', () => {
     expect(refused.body.message).toBe(
       'Limite de 3 questions atteinte pour cette session',
     );
+    expect(refused.body.code).toBe('SESSION_QUESTION_LIMIT');
   });
 
   it('5. échec du LLM : rend la question à la session', async () => {
     const sessionId = await newSession();
     generate.mockImplementationOnce(async () => {
       await quota.consumeOrThrow();
-      throw new ServiceUnavailableException(
-        'Service de génération temporairement indisponible',
-      );
+      throw new LlmUnavailableError();
     });
 
-    await request(app.getHttpServer())
+    const failed = await request(app.getHttpServer())
       .post('/questions')
       .set('X-Session-Id', sessionId)
       .send({
@@ -167,6 +169,7 @@ describe('Questions (e2e)', () => {
         question: 'Où se déroule la photosynthèse dans les feuilles ?',
       })
       .expect(503);
+    expect(failed.body.code).toBe('LLM_UNAVAILABLE');
 
     const current = await request(app.getHttpServer())
       .get('/sessions/current')
@@ -187,11 +190,12 @@ describe('Questions (e2e)', () => {
       sessionId: sessionB,
     });
 
-    await request(app.getHttpServer())
+    const forbidden = await request(app.getHttpServer())
       .post('/questions')
       .set('X-Session-Id', sessionA)
       .send({ documentId: docB.id, question: 'Que dit le projet Alpha ?' })
       .expect(403);
+    expect(forbidden.body.code).toBe('DOCUMENT_FORBIDDEN');
     expect(generate).not.toHaveBeenCalled();
   });
 
@@ -264,6 +268,7 @@ describe('Questions (e2e)', () => {
       .expect(429);
 
     expect(capped.body.message).toBe('Limite quotidienne de la démo atteinte');
+    expect(capped.body.code).toBe('DAILY_LLM_LIMIT');
     expect(generate).not.toHaveBeenCalled();
   });
 });

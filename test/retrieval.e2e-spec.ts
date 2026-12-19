@@ -1,9 +1,12 @@
-import { ForbiddenException, type INestApplication } from '@nestjs/common';
+import type { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
+import request from 'supertest';
 import { DataSource } from 'typeorm';
 import { DocumentsService } from '../src/documents/documents.service.js';
+import { DocumentForbiddenError } from '../src/http/errors.js';
 import { RetrievalService } from '../src/retrieval/retrieval.service.js';
 import { SessionsService } from '../src/sessions/sessions.service.js';
+import { configureHttpApp } from './helpers/http-app.js';
 import { frenchPage, makePdf } from './helpers/pdf.js';
 
 process.env.MAX_QUESTIONS_PER_SESSION = '3';
@@ -23,6 +26,7 @@ describe('Retrieval (e2e)', () => {
     const { AppModule } = await import('../src/app.module.js');
     const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
     app = moduleRef.createNestApplication();
+    configureHttpApp(app);
     await app.init();
     db = app.get(DataSource);
     sessions = app.get(SessionsService);
@@ -106,9 +110,19 @@ describe('Retrieval (e2e)', () => {
       sessionId: other.sessionId,
     });
 
-    await expect(
-      retrieval.findRelevantChunks({ documentId: uploaded.id, sessionId, question: 'Contenu ?' }),
-    ).rejects.toThrow(ForbiddenException);
+    const error = await retrieval
+      .findRelevantChunks({ documentId: uploaded.id, sessionId, question: 'Contenu ?' })
+      .catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(DocumentForbiddenError);
+    expect((error as DocumentForbiddenError).getStatus()).toBe(403);
+    expect((error as DocumentForbiddenError).code).toBe('DOCUMENT_FORBIDDEN');
+
+    const res = await request(app.getHttpServer())
+      .post('/questions')
+      .set('X-Session-Id', sessionId)
+      .send({ documentId: uploaded.id, question: 'Contenu ?' })
+      .expect(403);
+    expect(res.body.code).toBe('DOCUMENT_FORBIDDEN');
 
     /* le propriétaire du document y a bien accès */
     const ownerResults = await retrieval.findRelevantChunks({
